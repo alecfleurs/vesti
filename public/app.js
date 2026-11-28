@@ -1060,8 +1060,8 @@ function renderSettings() {
           <li><b>Povuci listu nadole</b> ili dodirni „Ažurirano…“ za najnovije vesti. Ako su starije od 5 minuta, pokreće se novo prikupljanje (oko 2 minuta). Pogrešno „Označi sve kao pročitano“ poništavaš sa <b>Vrati</b>.</li>
         <li><b>Brzo pokretanje:</b> zadrži prst na ikonici aplikacije na početnom ekranu telefona i izaberi <b>Jutarnja doza</b>.</li>
         </ul>
-        <h3 class="about-h">Autor</h3>
-        <p>Aplikaciju je osmislio i napravio <b>Aleksandar Cvetković</b>, za sebe, porodicu i prijatelje. Predlozi i primedbe su dobrodošli.</p>
+        <h3 class="about-h">Autori</h3>
+        <p>Aplikaciju je osmislio <b>Aleksandar Cvetković</b>, a napravili su je zajedno on i <b>Claude</b>, AI asistent kompanije Anthropic. Za sebe, porodicu i prijatelje. Predlozi i primedbe su dobrodošli.</p>
         <p class="hint">Tekstovi i fotografije pripadaju izdavačima. Aplikacija je namenjena ličnoj upotrebi i uvek vodi na originalni članak.</p>
       </section>
       <section class="panel"><button class="row" data-act="logout"><div class="grow">Zaboravi lozinku na ovom uređaju<div class="hint">Za ponovni ulaz trebaće ti lozinka ili link</div></div></button></section>`);
