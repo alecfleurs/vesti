@@ -1,13 +1,13 @@
 name: bulletin (test)
 
-# Manual test of the spoken news bulletin: Gemini writes, Google Chirp 3 HD reads.
+# Manual test of Jutarnja doza: Gemini writes; with engine=azure Sophie reads (uses the free monthly quota).
 # Result (MP3 + script) is a workflow artifact kept for 3 days.
 on:
   workflow_dispatch:
     inputs:
-      voice:
-        description: 'Voice (sr-RS-Chirp3-HD-<Aoede|Kore|Leda|Zephyr|Despina|Sulafat|...>)'
-        default: 'sr-RS-Chirp3-HD-Aoede'
+      engine:
+        description: 'Voice engine: none (script only, saves the free Azure quota) or azure'
+        default: 'none'
       minutes:
         description: 'Target length in minutes'
         default: '20'
@@ -38,12 +38,14 @@ jobs:
         env:
           NEWS_KEY: ${{ secrets.NEWS_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}
-          VOICE: ${{ inputs.voice }}
+          AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          TTS_ENGINE: ${{ inputs.engine }}
           MINUTES: ${{ inputs.minutes }}
           GEMINI_MODEL: ${{ inputs.model }}
           RATE: ${{ inputs.rate }}
         run: node scripts/bulletin.mjs
+      - name: Print intro and weather
+        run: awk 'BEGIN{RS="\n\n---\n\n"} NR<=2' out/bulletin/script.txt
       - name: Print script
         if: inputs.print_script
         run: cat out/bulletin/script.txt
