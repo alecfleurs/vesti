@@ -35,5 +35,20 @@
   "orientation": "portrait",
   "categories": [
     "news"
+  ],
+  "shortcuts": [
+    {
+      "name": "Jutarnja doza",
+      "short_name": "Jutarnja doza",
+      "description": "Pusti jutarnji pregled vesti",
+      "url": "./#/doza",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }

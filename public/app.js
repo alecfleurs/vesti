@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.6.1';
+const APP_VERSION = '2.7';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -1058,7 +1058,10 @@ function renderSettings() {
           <li><b>Sačuvaj</b> čuva vest za kasnije, i bez interneta. Sve sačuvano je pod ikonicom zastavice na početnom ekranu.</li>
           <li><b>Aa</b> u članku menja veličinu slova, font, pismo i temu, i otvara original na sajtu izvora. <b>⤴</b> deli vest.</li>
           <li><b>Povuci listu nadole</b> ili dodirni „Ažurirano…“ za najnovije vesti. Ako su starije od 5 minuta, pokreće se novo prikupljanje (oko 2 minuta). Pogrešno „Označi sve kao pročitano“ poništavaš sa <b>Vrati</b>.</li>
+        <li><b>Brzo pokretanje:</b> zadrži prst na ikonici aplikacije na početnom ekranu telefona i izaberi <b>Jutarnja doza</b>.</li>
         </ul>
+        <h3 class="about-h">Autor</h3>
+        <p>Aplikaciju je osmislio i napravio <b>Aleksandar Cvetković</b>, za sebe, porodicu i prijatelje. Predlozi i primedbe su dobrodošli.</p>
         <p class="hint">Tekstovi i fotografije pripadaju izdavačima. Aplikacija je namenjena ličnoj upotrebi i uvek vodi na originalni članak.</p>
       </section>
       <section class="panel"><button class="row" data-act="logout"><div class="grow">Zaboravi lozinku na ovom uređaju<div class="hint">Za ponovni ulaz trebaće ti lozinka ili link</div></div></button></section>`);
@@ -1254,7 +1257,11 @@ const Radio = {
     try {
       await a.play();
     } catch (e) {
-      toast('Reprodukcija nije uspela: ' + e.message);
+      if (e.name === 'NotAllowedError') {
+        // Opened from the home-screen shortcut: the browser wants one touch before sound starts.
+        toast('Dodirni ekran za početak Jutarnje doze');
+        document.addEventListener('pointerdown', () => a.play().catch(() => {}), { once: true, capture: true });
+      } else toast('Reprodukcija nije uspela: ' + e.message);
     }
     this.bar();
   },
@@ -1830,6 +1837,13 @@ function route() {
   if (parts[0] === 'search') return renderSearch();
   if (parts[0] === 'saved') return renderSaved();
   if (parts[0] === 'changelog') return renderChangelog();
+  if (parts[0] === 'doza') {
+    // Home-screen shortcut "Jutarnja doza": show the list and start the bulletin.
+    history.replaceState(null, '', '#/');
+    current = '#/';
+    renderList();
+    return Radio.ready() ? Radio.play() : toast('Jutarnja doza stiže ujutru oko 7 h');
+  }
   renderList();
 }
 // The app restores list positions itself; the browser's own restore fires later and moves the page.

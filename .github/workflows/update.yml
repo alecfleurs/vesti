@@ -66,6 +66,7 @@ jobs:
           GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}
           AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
           AZURE_SPEECH_REGION: northeurope
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/bulletin.mjs
 
       - name: Save state

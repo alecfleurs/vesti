@@ -1,5 +1,28 @@
 [
   {
+    "v": "2.7",
+    "date": "28. 11. 2026.",
+    "title": "Vreme u Jutarnjoj dozi",
+    "items": [
+      [
+        "Novo",
+        "Jutarnja doza počinje vremenom: Beograd sada i danas, ostatak Srbije, izlazak i zalazak sunca, dužina dana i mesečeva mena. Vremenske prognoze iz medija ne ponavljaju se više na kraju."
+      ],
+      [
+        "Novo",
+        "Brzo pokretanje: zadrži prst na ikonici aplikacije i izaberi Jutarnja doza. Ako telefon traži, dodirni ekran jednom i pregled kreće."
+      ],
+      [
+        "Promena",
+        "Glas više ne izgovara crtice."
+      ],
+      [
+        "Novo",
+        "U O aplikaciji: autor."
+      ]
+    ]
+  },
+  {
     "v": "2.6.1",
     "date": "27. 11. 2026.",
     "title": "Ispravke",

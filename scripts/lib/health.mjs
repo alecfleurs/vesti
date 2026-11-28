@@ -58,6 +58,9 @@ export function findProblems(sources, state, now) {
   return problems;
 }
 
+export async function githubApi(method, path, body) {
+  return api(method, path, body);
+}
 async function api(method, path, body) {
   const res = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}${path}`, {
     method,

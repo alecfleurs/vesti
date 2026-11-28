@@ -16,6 +16,8 @@ import { execFileSync } from 'node:child_process';
 import { deriveKey, encryptJson, encryptBytes } from './lib/crypto.mjs';
 import { buildBrief } from './lib/brief.mjs';
 import { readInfo, writeInfo, saveBulletin, publishBulletin } from './lib/bulletin-store.mjs';
+import { morningWeather } from './lib/weather.mjs';
+import { githubApi } from './lib/health.mjs';
 
 const MODE = process.env.BULLETIN || 'test';
 const RAW_SITE = process.env.SITE || 'https://alecfleurs.github.io/vesti/';
@@ -45,6 +47,27 @@ const belgrade = (d = new Date()) => {
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}${p.minute}`, weekday: p.weekday };
 };
 
+// A GitHub issue (GitHub emails the owner) when the morning bulletin is missing or has no voice after the window.
+const ALERT_LABEL = 'jutarnja-doza';
+async function dozaAlert(problem, date) {
+  if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_REPOSITORY) return log(`alert: ${problem || 'ok'} (dry run, no token)`);
+  try {
+    const open = await githubApi('GET', `/issues?labels=${ALERT_LABEL}&state=open&per_page=20`);
+    if (problem && !open.length) {
+      await githubApi('POST', '/issues', { title: `Jutarnja doza nije spremna (${date})`, body: problem, labels: [ALERT_LABEL] });
+      log('alert: opened issue');
+    }
+    if (!problem)
+      for (const i of open) {
+        await githubApi('POST', `/issues/${i.number}/comments`, { body: 'Jutarnja doza je ponovo spremna, sa glasom. Zatvaram.' });
+        await githubApi('PATCH', `/issues/${i.number}`, { state: 'closed', state_reason: 'completed' });
+        log(`alert: closed issue #${i.number}`);
+      }
+  } catch (e) {
+    log(`alert: could not sync the issue (${e.message})`);
+  }
+}
+
 if (MODE === 'off') process.exit(0);
 if (MODE === 'auto') {
   const t = belgrade();
@@ -52,6 +75,16 @@ if (MODE === 'auto') {
   const inWindow = t.hm >= '0630' && t.hm <= '0740';
   if (!inWindow || info?.date === t.date) {
     log(`not due (${t.weekday} ${t.hm}, last ${info?.date || 'none'})`);
+    if (t.hm > '0740' && t.hm < '1000') {
+      const why = info?.error && info.errorAt > Date.now() - 4 * 3600e3 ? `\n\nPoslednja greška: ${info.error}` : '';
+      const problem =
+        info?.date !== t.date
+          ? `Do 07:40 nije napravljena Jutarnja doza za ${t.date}. Poslednja je od ${info?.date || 'nikad'}.${why}\n\nRučno: Actions → update → Run workflow, bulletin = now.`
+          : !info.audio
+            ? `Jutarnja doza za ${t.date} je objavljena bez glasa (aplikacija je čita glasom telefona). Najčešći razlog: potrošena besplatna Azure kvota ili istekao nalog.${why}`
+            : null;
+      await dozaAlert(problem, t.date);
+    }
     process.exit(0);
   }
   log(`morning bulletin due (${t.weekday} ${t.hm})`);
@@ -142,10 +175,22 @@ const pickVersions = (ids, prefer) => {
 
 const stories = [];
 const skipped = [];
+const weatherNews = [];
+const CYR = Object.fromEntries([...'абвгдђежзијклљмнњопрстћуфхцчџш'].map((c, i) => [c, ['a','b','v','g','d','đ','e','ž','z','i','j','k','l','lj','m','n','nj','o','p','r','s','t','ć','u','f','h','c','č','dž','š'][i]]));
+const latin = (t) => t.toLowerCase().replace(/[а-шђјљњћџ]/g, (c) => CYR[c] ?? c);
+// Forecasts and weather warnings belong in the weather block at the top, not among the news.
+const WEATHER_RE = /vremensk\w* prognoz|prognoz\w* vremena|rhmz|meteoalarm|meteorolo|kakvo .{0,15}vreme|vremensk\w* (prilik|uslov)|upozorenj.{0,30}(sneg|kiš|vetar|mraz|poledic)|temperatur.{0,40}(danas|sutra|vikend)/;
+const weather = !process.env.NO_WEATHER ? await morningWeather(log) : null;
 for (const cand of candidates) {
   if (stories.length >= MAX_STORIES) break;
   const c = clusters.get(cand.c);
   if (!c) continue;
+  const wTitle = latin(index.items[c.r]?.t || '');
+  if (WEATHER_RE.test(wTitle)) {
+    if (weatherNews.length < 2) weatherNews.push(`${index.items[c.r].t}. ${cap(index.items[c.r].l || '', 120)}`);
+    skipped.push(`weather, moved to the top: ${index.items[c.r].t.slice(0, 70)}`);
+    continue;
+  }
   const steps = c.th ? index.clusters.filter((x) => x.th === c.th) : [c];
   const stepIds = steps.map((x) => x.id);
   const allItems = steps.flatMap((x) => x.it);
@@ -194,7 +239,7 @@ const now = new Date();
 const dateStr = now.toLocaleDateString('sr-Cyrl-RS', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Belgrade' });
 const hour = Number(now.toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/Belgrade' }));
 const greeting = hour < 11 ? 'Добро јутро' : hour < 18 ? 'Добар дан' : 'Добро вече';
-const estimate = 90 + stories.reduce((n, st, i) => n + (st.update ? 100 : i < 3 ? 240 : 130), 0);
+const estimate = 90 + (weather ? 120 : 0) + stories.reduce((n, st, i) => n + (st.update ? 100 : i < 3 ? 240 : 130), 0);
 const words = Math.min(Math.round(MINUTES * WPM), estimate);
 
 const system = `Ti si urednica i spikerka jutarnjih radio vesti na srpskom jeziku. Pišeš tekst koji će pročitati sintetički glas, za slušaoca koji vozi na posao.
@@ -206,10 +251,12 @@ Pravila:
 - Ignoriši reklame, promotivne delove, pozive na pretplatu, „pročitajte još“, linkove, opise fotografija i sve što nije sama vest.
 - Piši za uho: kratke rečenice, bez zagrada, bez navodnika gde nisu potrebni, bez skraćenica. Brojeve, datume, procente, valute i godine piši rečima, u pravilnom padežu. Skraćenice raspiši ili ih piši kako se izgovaraju (СНС → Српска напредна странка, ЕУ → Европска унија).
 - Bez naslova, oznaka, emodžija, markdown-a i nabrajanja.
+- Ne koristi crtice ni povlake (-, –, —): umesto njih zarez, tačku ili novu rečenicu. Negativne temperature piši rečju „минус“.
 
 Oblik:
 - Uvod u dve ili tri rečenice: „${greeting}, данас је ${dateStr}. Ово је Јутарња доза, преглед најважнијих вести који је припремила вештачка интелигенција на основу више извора.“ i najava tri glavne teme.
-- Zatim vesti redom kako su date (najvažnije prve). Prve tri vesti imaju po 200 do 280 reči, ostale 90 do 160. Ako vest nema dovoljno sadržaja, budi kraći. Ako je ukupno predugo, izostavi poslednje vesti.
+${weather ? `- Odmah posle uvoda, kao zaseban deo, vreme (90 do 140 reči), iz priloženih podataka o vremenu: Beograd sada i danas, kratko ostatak Srbije, izlazak i zalazak sunca, dužina dana i mesečeva mena. Ako su priložena upozorenja ili prognoze iz medija, ukratko ih uključi ovde. Vremenske prognoze se ne ponavljaju kasnije među vestima.
+` : ''}- Zatim vesti redom kako su date (najvažnije prve). Prve tri vesti imaju po 200 do 280 reči, ostale 90 do 160. Ako vest nema dovoljno sadržaja, budi kraći. Ako je ukupno predugo, izostavi poslednje vesti.
 - Vest označena kao NASTAVAK već je bila u prethodnoj Jutarnjoj dozi: počni sa „У наставку приче о…“ ili sličnim, daj jednu rečenicu podsećanja i zatim samo ono što je novo, ukupno 60 do 120 reči.
 - Svaku vest počni jasnom rečenicom o tome šta se dogodilo. Između vesti koristi kratke prelaze, različite svaki put, bez fraze „sledeća vest“.
 - Kraj: jedna rečenica odjave, na primer „То су биле вести за данас. Срећан пут.“
@@ -218,6 +265,7 @@ Oblik:
 Izlaz: samo tekst za čitanje. Uvod, svaku vest i odjavu odvoji linijom koja sadrži samo tri crtice: ---`;
 
 const user =
+  (weather ? `=== VREME (podaci Open-Meteo, za deo odmah posle uvoda) ===\n${weather}${weatherNews.length ? `\nIz medija: ${weatherNews.join(' | ')}` : ''}\n\n` : '') +
   `Vesti za ${dateStr}, poređane po važnosti (broj medija koji prenose vest):\n\n` +
   stories
     .map(
@@ -327,10 +375,20 @@ const toCyr = (s) => {
     return low ? (c === c.toLowerCase() ? low : low.toUpperCase()) : c;
   });
 };
+// Sophie reads every dash aloud ("crtica"), and Serbian rarely needs one: turn them into pauses or spaces.
+const speakable = (t) =>
+  t
+    .replace(/^\s*[-–—•]\s+/gm, '') // list dashes
+    .replace(/(^|[\s(])[-–−](?=\d)/g, '$1минус ') // −5 °C
+    .replace(/\s*[–—]\s*|\s+-\s+/g, ', ') // dash between clauses
+    .replace(/(\p{L})-(?=\p{L})/gu, '$1 ') // Србија-Хрватска
+    .replace(/(\d)\s*-\s*(\d)/g, '$1 до $2') // 5-7
+    .replace(/,\s*([,.!?…])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ');
 const segments = script
   .replace(/\*\*|__|#+ /g, '')
   .split(/^\s*-{3,}\s*$/m)
-  .map((s) => toCyr(s.trim()))
+  .map((s) => speakable(toCyr(s.trim())))
   .filter(Boolean);
 const scriptWords = segments.join(' ').split(/\s+/).length;
 writeFileSync(`${OUT}/script.txt`, segments.join('\n\n---\n\n') + '\n');
@@ -574,7 +632,7 @@ if (MODE === 'auto' || MODE === 'now') {
   let acc = 0;
   const total = segBytes.reduce((a, b) => a + b, 0) || 1;
   const label = (txt, i) =>
-    i === 0 ? 'Uvod' : i === segments.length - 1 ? 'Odjava' : txt.split(/(?<=[.!?…])\s/)[0].slice(0, 90);
+    i === 0 ? 'Uvod' : i === 1 && weather ? 'Vreme' : i === segments.length - 1 ? 'Odjava' : txt.split(/(?<=[.!?…])\s/)[0].slice(0, 90);
   const segs = segments.map((text, i) => {
     const start = mp3 ? acc / total : null;
     acc += segBytes[i] || 0;
@@ -591,4 +649,5 @@ if (MODE === 'auto' || MODE === 'now') {
   writeFileSync(HIST, JSON.stringify(hist));
   const pub = await publishBulletin(CACHE, SITE, meta.salt);
   log(`published bulletin ${pub.id} (${pub.minutes} min, audio ${pub.audio ? 'yes' : 'no'})`);
+  if (pub.audio) await dozaAlert(null, t.date);
 }
