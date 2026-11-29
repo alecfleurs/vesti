@@ -269,7 +269,9 @@ function viewClusters() {
   for (const c of S.index.clusters) {
     const items = c.it.filter(visible);
     if (!items.length) continue;
-    const rep = items.includes(c.r) ? c.r : items[0];
+    let rep = items.includes(c.r) ? c.r : items[0];
+    // A card that says "pre 1 h" must open today's article, not the one from three days ago.
+    if ((S.index.items[rep].p || 0) < c.l - 12 * 3600e3) rep = items.reduce((a, b) => ((S.index.items[b].p || 0) > (S.index.items[a].p || 0) ? b : a));
     const srcs = [...new Set(items.map((id) => S.index.items[id].s))];
     const votes = {};
     for (const id of items) {
@@ -290,7 +292,7 @@ function viewClusters() {
     steps.sort((a, b) => a.l - b.l);
     const newest = steps[steps.length - 1];
     newest.steps = steps.map((x) => x.id);
-    newest.rankSrc = Math.max(...steps.map((x) => x.srcs.length)); // a big story stays big as it develops
+    newest.allItems = steps.flatMap((x) => x.items); // the whole thread counts for heat(), each article by its own age
     for (const x of steps.slice(0, -1)) hide.add(x.id);
   }
   return out.filter((c) => !hide.has(c.id));
@@ -306,6 +308,29 @@ function threadSteps(th) {
 // Chip counts use the same rule, so a chip's number is what the list shows after tapping it.
 const inTab = (c, cat, now = Date.now()) => S.tab === 'new' || now - c.l < (cat ? 14 * 24 : 30) * 3600e3;
 
+// How hot a story is right now. Each outlet counts by how recently it last wrote about it (fading with a 16 h
+// time constant); extra articles from the same outlet add a quarter each. A story that 15 outlets covered three
+// days ago and one outlet touched today scores about 1, while breaking news from 6 outlets this morning scores about 5.
+const HEAT_TAU_H = 16;
+function heat(itemIds, now = Date.now()) {
+  const best = new Map();
+  let extra = 0;
+  for (const id of itemIds) {
+    const it = S.index.items[id];
+    if (!it) continue;
+    const w = Math.exp(-Math.max(0, now - Math.min(it.p || 0, now)) / 3600e3 / HEAT_TAU_H);
+    const prev = best.get(it.s);
+    if (prev === undefined) best.set(it.s, w);
+    else {
+      extra += 0.25 * Math.min(prev, w);
+      best.set(it.s, Math.max(prev, w));
+    }
+  }
+  let score = extra;
+  for (const w of best.values()) score += w;
+  return score;
+}
+
 function ranked() {
   const list = viewClusters().filter((c) => !S.cat || c.cat === S.cat);
   // Najnovije is a timeline: a story stays where it first broke, later reports don't lift it back up.
@@ -313,11 +338,7 @@ function ranked() {
   const now = Date.now();
   return list
     .filter((c) => inTab(c, S.cat, now))
-    .map((c) => {
-      const age = (now - c.l) / 3600e3;
-      const score = ((c.rankSrc || c.srcs.length) + 0.25 * (c.items.length - c.srcs.length)) * Math.exp(-age / 14);
-      return { c, score };
-    })
+    .map((c) => ({ c, score: heat(c.allItems || c.items, now) }))
     .sort((a, b) => b.score - a.score)
     .map((x) => x.c);
 }
@@ -364,7 +385,7 @@ function briefingLocal() {
   const now = Date.now();
   return viewClusters()
     .filter((c) => now - c.l < 24 * 3600e3)
-    .map((c) => ({ c, score: ((c.rankSrc || c.srcs.length) + 0.25 * (c.items.length - c.srcs.length)) * Math.exp(-(now - c.l) / 3600e3 / 18) }))
+    .map((c) => ({ c, score: heat(c.allItems || c.items, now) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 20)
     .map((x) => x.c);

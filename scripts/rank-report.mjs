@@ -30,6 +30,7 @@ for (const steps of byTh.values()) {
   n.rankSrc = Math.max(...steps.map((x) => x.srcs.length));
   n.allItems = steps.flatMap((x) => x.items);
   n.nSteps = steps.length;
+  n.first = Math.min(...steps.map((x) => x.f || x.l));
   for (const x of steps.slice(0, -1)) hide.add(x.id);
 }
 const list = view.filter((c) => !hide.has(c.id));
@@ -43,11 +44,12 @@ const heat = (ids) => {
   }
   return [...best.values()].reduce((a, b) => a + b, extra);
 };
+const novelty = (f) => Math.exp(-Math.max(0, (now - f) / 3600e3 - 24) / 48);
 const h = (t) => `${Math.round((now - t) / 3600e3)}h`;
 function show(name, cat) {
   const pool = list.filter((c) => (!cat || c.cat === cat) && now - c.l < (cat ? 14 * 24 : 30) * 3600e3);
   const top = (fn) => pool.map((c) => ({ c, s: fn(c) })).sort((a, b) => b.s - a.s).slice(0, 12);
-  for (const [label, fn] of [['OLD', oldScore], ['NEW', (c) => heat(c.allItems || c.items)]]) {
+  for (const [label, fn] of [['OLD', oldScore], ['NEW', (c) => heat(c.allItems || c.items) * novelty(c.first || c.f || c.l)]]) {
     console.log(`\n=== ${name} · ${label} ===`);
     for (const { c, s } of top(fn))
       console.log(`${s.toFixed(2).padStart(6)}  ${String(c.srcs.length).padStart(2)} izv  last ${h(c.l).padStart(4)} first ${h(c.f || c.l).padStart(4)}${c.nSteps ? ` steps ${c.nSteps}` : ''}  ${I[c.r].t.slice(0, 80)}`);

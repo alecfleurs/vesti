@@ -118,6 +118,6 @@
   "brief": {
     "size": 20,
     "hours": 24,
-    "halfLifeHours": 18
+    "heatTauHours": 16
   }
 }
