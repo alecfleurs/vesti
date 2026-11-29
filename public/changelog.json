@@ -1,5 +1,28 @@
 [
   {
+    "v": "2.8",
+    "date": "29. 11. 2026.",
+    "title": "Pametniji izbor najvažnijeg",
+    "items": [
+      [
+        "Promena",
+        "Najvažnije se računa po tome koliko medija o priči piše sada, ne koliko ih je pisalo ranije. Velika vest od pre tri dana više ne ostaje na vrhu zbog jednog novog teksta."
+      ],
+      [
+        "Promena",
+        "Starije priče postepeno ustupaju mesto novim: posle prvog dana priča polako pada niže, i kad se o njoj još piše."
+      ],
+      [
+        "Promena",
+        "Kartica koja kaže „pre 1 h“ otvara današnji tekst, a ne onaj od pre tri dana. Isto važi za sažetke u Pregledu dana."
+      ],
+      [
+        "Promena",
+        "Isto pravilo koriste Pregled dana i izbor vesti za Jutarnju dozu."
+      ]
+    ]
+  },
+  {
     "v": "2.7",
     "date": "28. 11. 2026.",
     "title": "Vreme u Jutarnjoj dozi",

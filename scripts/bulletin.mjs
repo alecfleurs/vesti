@@ -157,7 +157,7 @@ const history = (() => {
 const MAX_STORIES = 20;
 const MIN_SOURCES = 2;
 const itemMap = new Map(Object.entries(index.items).map(([id, it]) => [id, { title: it.t, lead: it.l, source: it.s, cat: it.c, time: it.p }]));
-const bClusters = index.clusters.map((c) => ({ id: c.id, rep: c.r, items: c.it, sources: c.n, last: c.l }));
+const bClusters = index.clusters.map((c) => ({ id: c.id, rep: c.r, items: c.it, sources: c.n, last: c.l, first: c.f }));
 const threadOf = new Map(index.clusters.filter((c) => c.th).map((c) => [c.id, c.th]));
 const optional = new Set(Object.keys(index.groups || {}));
 const candidates = buildBrief(bClusters, itemMap, threadOf, optional, { size: 50, hours: 24 });

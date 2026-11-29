@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.7';
+const APP_VERSION = '2.8';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -293,6 +293,7 @@ function viewClusters() {
     const newest = steps[steps.length - 1];
     newest.steps = steps.map((x) => x.id);
     newest.allItems = steps.flatMap((x) => x.items); // the whole thread counts for heat(), each article by its own age
+    newest.first = Math.min(...steps.map((x) => x.f || x.l)); // when the whole story broke
     for (const x of steps.slice(0, -1)) hide.add(x.id);
   }
   return out.filter((c) => !hide.has(c.id));
@@ -330,6 +331,9 @@ function heat(itemIds, now = Date.now()) {
   for (const w of best.values()) score += w;
   return score;
 }
+// Older stories give way to new ones: after a day, a story's score halves roughly every 33 h, however busy it still is.
+const novelty = (first, now = Date.now()) => Math.exp(-Math.max(0, (now - first) / 3600e3 - 24) / 48);
+const storyScore = (c, now = Date.now()) => heat(c.allItems || c.items, now) * novelty(c.first || c.f || c.l, now);
 
 function ranked() {
   const list = viewClusters().filter((c) => !S.cat || c.cat === S.cat);
@@ -338,7 +342,7 @@ function ranked() {
   const now = Date.now();
   return list
     .filter((c) => inTab(c, S.cat, now))
-    .map((c) => ({ c, score: heat(c.allItems || c.items, now) }))
+    .map((c) => ({ c, score: storyScore(c, now) }))
     .sort((a, b) => b.score - a.score)
     .map((x) => x.c);
 }
@@ -385,7 +389,7 @@ function briefingLocal() {
   const now = Date.now();
   return viewClusters()
     .filter((c) => now - c.l < 24 * 3600e3)
-    .map((c) => ({ c, score: heat(c.allItems || c.items, now) }))
+    .map((c) => ({ c, score: storyScore(c, now) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 20)
     .map((x) => x.c);

@@ -48,9 +48,11 @@ export function buildBrief(clusters, items, threadOf, hiddenCats, opts = {}) {
   }
   const hidden = new Set();
   const allItems = new Map();
+  const firstOf = new Map();
   for (const steps of byThread.values()) {
     steps.sort((a, b) => a.last - b.last);
     allItems.set(steps.at(-1).id, steps.flatMap((s) => s.items));
+    firstOf.set(steps.at(-1).id, Math.min(...steps.map((s) => s.first || s.last)));
     for (const s of steps.slice(0, -1)) hidden.add(s.id);
   }
   const heat = (ids) => {
@@ -73,7 +75,12 @@ export function buildBrief(clusters, items, threadOf, hiddenCats, opts = {}) {
   return clusters
     .filter((c) => !hidden.has(c.id) && now - c.last < hours * 3600e3)
     .filter((c) => !hiddenCats.has(clusterCategory(c, items)))
-    .map((c) => ({ c, score: heat(allItems.get(c.id) || c.items) }))
+    .map((c) => {
+      // Older stories give way to new ones: after a day the score halves roughly every 33 h.
+      const first = firstOf.get(c.id) || c.first || c.last;
+      const novelty = Math.exp(-Math.max(0, (now - first) / 3600e3 - 24) / 48);
+      return { c, score: heat(allItems.get(c.id) || c.items) * novelty };
+    })
     .sort((a, b) => b.score - a.score)
     .slice(0, size)
     .map(({ c }) => {
