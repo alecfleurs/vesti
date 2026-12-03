@@ -5,6 +5,8 @@
 //    the site key, kept in .cache/bulletin/ and published as dist/data/bulletin/<id>.bin (+ .audio.bin) with metadata in
 //    meta.json (see lib/bulletin-store.mjs). auto = once every morning between 06:30 and 07:40 Belgrade time; now = on demand
 //    (manual: gh api ... dispatches -f inputs[bulletin]=now). A failure never fails the build: the previous bulletin stays and meta gets the error.
+//    If Gemini stays unavailable, the last run of the window (from 07:20) or a manual run reads a plain bulletin built
+//    from the leads, without AI (FORCE_FALLBACK=1 to test; GEMINI_BUDGET_MIN sets the retry time per run, default 12).
 //  - Manual test (bulletin.yml): SITE = live site URL, BULLETIN=test, files in out/bulletin.
 // Env: NEWS_KEY, GEMINI_API_KEY, GOOGLE_TTS_KEY (optional: without it the app reads the script with the phone's voice),
 //      VOICE (default sr-RS-Chirp3-HD-Aoede), MINUTES (20), RATE (1.0), GEMINI_MODEL, DRY=1 (prompt only).
@@ -34,7 +36,9 @@ const TTS_MODELS = process.env.GEMINI_TTS_MODEL ? [process.env.GEMINI_TTS_MODEL]
 const MINUTES = Number(process.env.MINUTES || 20);
 const RATE = Number(process.env.RATE || 1);
 const WPM = 130; // Serbian neural voices read about 130 words per minute
-const MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-flash-latest'];
+const MODELS = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-pro-latest', 'gemini-flash-lite-latest'];
+// Gemini keeps retrying for this long per run (all models in turn) before giving up or falling back.
+const GEMINI_BUDGET_MS = Number(process.env.GEMINI_BUDGET_MIN || 12) * 60e3;
 const OUT = 'out/bulletin';
 const log = (...a) => console.log('[bilten]', ...a);
 
@@ -49,12 +53,12 @@ const belgrade = (d = new Date()) => {
 
 // A GitHub issue (GitHub emails the owner) when the morning bulletin is missing or has no voice after the window.
 const ALERT_LABEL = 'jutarnja-doza';
-async function dozaAlert(problem, date) {
+async function dozaAlert(problem, date, title = `Jutarnja doza nije spremna (${date})`) {
   if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_REPOSITORY) return log(`alert: ${problem || 'ok'} (dry run, no token)`);
   try {
     const open = await githubApi('GET', `/issues?labels=${ALERT_LABEL}&state=open&per_page=20`);
     if (problem && !open.length) {
-      await githubApi('POST', '/issues', { title: `Jutarnja doza nije spremna (${date})`, body: problem, labels: [ALERT_LABEL] });
+      await githubApi('POST', '/issues', { title, body: problem, labels: [ALERT_LABEL] });
       log('alert: opened issue');
     }
     if (!problem)
@@ -82,8 +86,10 @@ if (MODE === 'auto') {
           ? `Do 07:40 nije napravljena Jutarnja doza za ${t.date}. Poslednja je od ${info?.date || 'nikad'}.${why}\n\nRučno: Actions → update → Run workflow, bulletin = now.`
           : !info.audio
             ? `Jutarnja doza za ${t.date} je objavljena bez glasa (aplikacija je čita glasom telefona). Najčešći razlog: potrošena besplatna Azure kvota ili istekao nalog.${why}`
-            : null;
-      await dozaAlert(problem, t.date);
+            : info.fallback
+              ? `Jutarnja doza za ${t.date} je rezervna verzija bez AI, jer Gemini nije odgovarao.${why}`
+              : null;
+      await dozaAlert(problem, t.date, info?.fallback && info.date === t.date ? `Jutarnja doza: rezervna verzija (${t.date})` : undefined);
     }
     process.exit(0);
   }
@@ -280,6 +286,36 @@ writeFileSync(`${OUT}/stories.json`, JSON.stringify(stories.map((s) => ({ rank: 
 log(`prompt: ${user.split(/\s+/).length} words of source text, target ${words} words`);
 if (process.env.DRY) process.exit(0);
 
+// ---------- plain bulletin (no AI) ----------
+// The first two sentences of each story's lead, with units spelled out for the voice.
+function plainScript() {
+  const units = (t) =>
+    t
+      .replace(/\s*°C/g, ' степени')
+      .replace(/\s*km\/h/g, ' километара на сат')
+      .replace(/\s*%/g, ' одсто')
+      .replace(/(\d)\s*mm\b/g, '$1 милиметара')
+      .replace(/\s*\([^)]*\)/g, (m) => m.replace(/[()]/g, ''));
+  const sentences = (t, n) => (t.replace(/\s+/g, ' ').match(/[^.!?…]+[.!?…]+/g) || [t]).slice(0, n).join(' ').trim();
+  const clean = (t) => t.replace(/\s*[(\[]?\b(foto|video|uživo|vide?o|фото|видео|уживо)\b[)\]]?(\s*[/|+]\s*\b(foto|video|фото|видео)\b)?/giu, '').replace(/\s*[|]\s*/g, '. ').trim();
+  const lead = stories.slice(0, 3).map((s) => clean(s.versions[0].title).replace(/[.!?…:]*$/, '')).join('; затим ');
+  const parts = [
+    `${greeting}, данас је ${dateStr}. Ово је Јутарња доза, у краћем облику: данас је прочитана без уредника вештачке интелигенције, онако како вести пишу медији. Међу главним темама: ${lead}.`,
+  ];
+  if (weather) parts.push(units(['Време.', weather, ...weatherNews.map((w) => `Из медија: ${w}`)].join(' ')));
+  for (const s of stories) {
+    const v = s.versions[0];
+    const title = clean(v.title).replace(/[.!?…:]*$/, '');
+    // Leads often repeat the headline; skip it.
+    const body = v.text.replace(/\s+/g, ' ').trim();
+    const rest = body.toLowerCase().startsWith(title.toLowerCase()) ? body.slice(title.length).replace(/^[\s.!?…:]+/, '') : body;
+    const text = sentences(clean(rest), s.rank <= 3 ? 5 : 3);
+    parts.push(`${title}. ${text ? `Како јавља ${v.source}: ${text}` : ''}`.trim());
+  }
+  parts.push('То су биле вести за данас. Срећан пут.');
+  return parts.join('\n---\n');
+}
+
 // ---------- Gemini ----------
 if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is missing');
 // Streaming (SSE): the first bytes arrive quickly, so a 4-minute generation can't hit fetch's header timeout.
@@ -341,27 +377,40 @@ async function gemini(model) {
   if (finish && finish !== 'STOP') log(`warning: finishReason ${finish}`);
   return { text, usage };
 }
-// Free tier: 503 (high demand) and 429 (rate limit) are common and short; retry, then try the next model.
-let script, usedModel;
+// Free tier: 503 (high demand) and 429 (rate limit) are common; on a bad morning (2026-12-03) every flash model
+// returned 503 for over an hour. Cycle through all models until the time budget runs out.
+let script, usedModel, fallback = false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-models: for (const m of MODELS) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
+const geminiStart = Date.now();
+const dead = new Set(); // 404/400: model name not available
+let lastError = '';
+rounds: for (let round = 1; ; round++) {
+  for (const m of MODELS) {
+    if (dead.has(m)) continue;
     try {
       const r = await gemini(m);
       script = r.text;
       usedModel = m;
       log(`model ${m}, tokens`, JSON.stringify(r.usage || {}));
-      break models;
+      break rounds;
     } catch (e) {
       log(e.message);
-      if (e.status === 503 || e.status === 429 || e.status >= 500) {
-        if (attempt < 3) await sleep(attempt * 30e3);
-        continue;
-      }
-      if (e.status === 404 || e.status === 400) continue models;
-      throw e;
+      lastError = e.message;
+      if (e.status === 404 || e.status === 400) dead.add(m);
+      else if (!(e.status === 503 || e.status === 429 || e.status >= 500)) throw e;
     }
   }
+  if (dead.size === MODELS.length || Date.now() - geminiStart > GEMINI_BUDGET_MS) break;
+  await sleep(Math.min(round * 30e3, 120e3));
+}
+// Last chance of the morning (or a manual run): rather than no Jutarnja doza at all, read a plain bulletin
+// built from the stories' own leads, without AI editing.
+const lastChance = MODE === 'now' || (MODE === 'auto' && belgrade().hm >= '0720') || process.env.FORCE_FALLBACK;
+if (!script && lastChance) {
+  log(`Gemini unavailable (${lastError}); using the plain bulletin without AI`);
+  script = plainScript();
+  usedModel = 'bez AI (rezervna verzija)';
+  fallback = true;
 }
 if (!script) throw new Error('no Gemini model answered');
 
@@ -638,10 +687,10 @@ if (MODE === 'auto' || MODE === 'now') {
     acc += segBytes[i] || 0;
     return { text, label: label(text, i), start };
   });
-  const data = { id, date: t.date, generated: Date.now(), model: usedModel, voice: mp3 ? `${VOICE} (${ttsModel})` : null, segments: segs, stories: stories.map((s) => ({ rank: s.rank, update: s.update, sources: s.versions.map((v) => ({ source: v.source, title: v.title, url: v.url })) })) };
+  const data = { id, date: t.date, generated: Date.now(), model: usedModel, fallback, voice: mp3 ? `${VOICE} (${ttsModel})` : null, segments: segs, stories: stories.map((s) => ({ rank: s.rank, update: s.update, sources: s.versions.map((v) => ({ source: v.source, title: v.title, url: v.url })) })) };
   await saveBulletin(
     CACHE,
-    { id, date: t.date, generated: data.generated, minutes: Math.round(scriptWords / WPM), audio: !!mp3, bytes: mp3?.length || 0, segments: segs.length, requested: MODE, salt: meta.salt },
+    { id, date: t.date, generated: data.generated, minutes: Math.round(scriptWords / WPM), audio: !!mp3, bytes: mp3?.length || 0, segments: segs.length, requested: MODE, fallback, salt: meta.salt },
     await encryptJson(key, data),
     mp3 ? await encryptBytes(key, mp3) : null,
   );
@@ -649,5 +698,6 @@ if (MODE === 'auto' || MODE === 'now') {
   writeFileSync(HIST, JSON.stringify(hist));
   const pub = await publishBulletin(CACHE, SITE, meta.salt);
   log(`published bulletin ${pub.id} (${pub.minutes} min, audio ${pub.audio ? 'yes' : 'no'})`);
-  if (pub.audio) await dozaAlert(null, t.date);
+  if (pub.audio && !fallback) await dozaAlert(null, t.date);
+  else if (fallback) await dozaAlert(`Jutarnja doza za ${t.date} je napravljena kao rezervna verzija bez AI (Gemini nije odgovarao: ${lastError}).`, t.date, `Jutarnja doza: rezervna verzija (${t.date})`);
 }
