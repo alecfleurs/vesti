@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.8.2';
+const APP_VERSION = '2.9';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -228,6 +228,12 @@ async function load(pass) {
     if (!S.counted) {
       S.counted = true;
       track(isStandalone() ? 'open-app' : 'open-browser', false);
+      const from = new URLSearchParams(location.search).get('n');
+      if (from) {
+        track(`push-open-${from}`);
+        history.replaceState(history.state, '', location.pathname + location.hash);
+      }
+      Push.resync();
     }
     if (pass) track(S.fromLink ? 'unlock-link' : 'unlock-password');
     document.title = index.title || 'Vesti';
@@ -961,6 +967,113 @@ function voiceSettings() {
     </section>`;
 }
 
+/* ---------- push notifications (2.9, owner mode only for now) ---------- */
+// The device subscribes with the browser's push service; the subscription goes, encrypted with the content
+// key, to the push-sub workflow (same dispatch token as refresh). The build sends the notifications.
+const Push = {
+  supported: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  prefs() {
+    return store.get('push') || { morning: false, breaking: false };
+  },
+  deviceId() {
+    let id = store.get('pushId');
+    if (!id) store.set('pushId', (id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()));
+    return id;
+  },
+  async seal(obj) {
+    const c = store.get('key');
+    const k = await crypto.subtle.importKey('raw', b64.dec(c.k), 'AES-GCM', false, ['encrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(obj))));
+    const out = new Uint8Array(12 + ct.length);
+    out.set(iv);
+    out.set(ct, 12);
+    return { s: c.salt, i: c.iter, d: b64.enc(out) };
+  },
+  async send(obj) {
+    const idx = S.index;
+    if (!idx?.dispatch || !idx.repo) throw new Error('osvežavanje sa servera nije podešeno');
+    const r = await fetch(`https://api.github.com/repos/${idx.repo}/actions/workflows/push-sub.yml/dispatches`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idx.dispatch}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'main', inputs: { data: JSON.stringify(await this.seal(obj)) } }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+  },
+  async subscription(create) {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    const want = S.index?.vapid;
+    // A subscription made with a different server key can't receive our pushes: replace it.
+    if (sub && want && sub.options?.applicationServerKey) {
+      const have = btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      if (have !== want) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+    }
+    if (!sub && create) {
+      if (!want) throw new Error('server još nema ključ za obaveštenja');
+      const raw = Uint8Array.from(atob(want.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (want.length % 4)) % 4)), (ch) => ch.charCodeAt(0));
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    }
+    return sub;
+  },
+  // Turn one kind on or off. Returns a message for the toast.
+  async set(kind, on, test = false) {
+    const p = test ? { ...this.prefs() } : { ...this.prefs(), [kind]: on };
+    if (on || test) {
+      if (Notification.permission === 'denied') throw new Error('obaveštenja su blokirana u podešavanjima telefona za ovu aplikaciju');
+      if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('dozvola za obaveštenja nije data');
+    }
+    const any = p.morning || p.breaking;
+    const sub = await this.subscription(any || test);
+    if (!any && !test) {
+      await this.send({ id: this.deviceId(), remove: true });
+      await sub?.unsubscribe();
+    } else {
+      const j = sub.toJSON();
+      await this.send({ id: this.deviceId(), endpoint: j.endpoint, keys: j.keys, morning: p.morning, breaking: p.breaking, since: p.since || Date.now(), test });
+      p.endpoint = j.endpoint;
+      p.since ||= Date.now();
+    }
+    store.set('push', p);
+    if (!test) track(`push-${kind}-${on ? 'on' : 'off'}`);
+    return test ? 'Probno obaveštenje stiže za oko minut.' : on ? 'Uključeno. Podešavanje se snima za oko minut.' : 'Isključeno.';
+  },
+  // On start: if the browser replaced the subscription (or the server key changed), register the new one.
+  async resync() {
+    const p = this.prefs();
+    if (!this.supported || !(p.morning || p.breaking) || Notification.permission !== 'granted') return;
+    try {
+      const sub = await this.subscription(true);
+      const j = sub.toJSON();
+      if (j.endpoint === p.endpoint) return;
+      await this.send({ id: this.deviceId(), endpoint: j.endpoint, keys: j.keys, morning: p.morning, breaking: p.breaking, since: p.since });
+      store.set('push', { ...p, endpoint: j.endpoint });
+    } catch (e) {
+      console.warn('push resync', e);
+    }
+  },
+};
+
+function pushSettings() {
+  const p = Push.prefs();
+  const perm = Push.supported ? Notification.permission : 'unsupported';
+  const sw = (act, on) => `<input type="checkbox" class="switch" data-act="${act}" ${on ? 'checked' : ''} ${perm === 'unsupported' ? 'disabled' : ''}>`;
+  const status =
+    perm === 'unsupported' ? 'Ovaj pregledač ne podržava obaveštenja. Instaliraj aplikaciju preko Chrome-a.'
+    : perm === 'denied' ? 'Obaveštenja su blokirana. Uključi ih u podešavanjima telefona: Aplikacije › Vesti › Obaveštenja.'
+    : '';
+  return `<p class="page-sub">Probna verzija, vidljiva samo u vlasničkom režimu. Podešavanje važi samo za ovaj uređaj.</p>
+    ${status ? `<p class="page-sub"><b>${status}</b></p>` : ''}
+    <section class="panel">
+      <div class="row"><div class="grow">Jutarnji pregled<div class="hint">Jednom dnevno, kad je Jutarnja doza spremna (oko 6:35), sa tri glavne teme. Ako je nema, u 7:45 stiže Pregled dana.</div></div>${sw('push-morning', p.morning)}</div>
+      <div class="row"><div class="grow">Važne vesti<div class="hint">Kad o novom događaju za manje od 3 sata piše 6 ili više medija. Najviše 3 dnevno, ne između 23 i 7 h, bez sporta i zabave.</div></div>${sw('push-breaking', p.breaking)}</div>
+    </section>
+    <section class="panel"><button class="row" data-act="push-test" ${perm === 'unsupported' ? 'disabled' : ''}><div class="grow">Pošalji probno obaveštenje<div class="hint">Stiže za oko minut, sa servera, kao prava obaveštenja</div></div></button></section>`;
+}
+
 /* ---------- changelog ---------- */
 async function renderChangelog() {
   store.set('seenVersion', APP_VERSION);
@@ -1026,6 +1139,7 @@ function renderSettings() {
         <div class="row"><div class="grow">Zabava i zdravlje<div class="hint">Estrada, rijaliti, horoskop i zdravlje, kao kategorije Zabava i Zdravlje</div></div>${sw('fun', S.prefs.fun)}</div>
         <div class="row"><div class="grow">Sponzorisani tekstovi<div class="hint">PR članci i akcije koje mediji objavljuju kao vesti (kategorija Promo)</div></div>${sw('promo', S.prefs.promo)}</div>
       </section>`);
+  if (sub === 'obavestenja' && owner) return page('Obaveštenja', pushSettings());
   if (sub === 'glas' && Voice.supported) return page('Čitanje naglas', voiceSettings().replace(/^<div class="panel-label">[^<]*<\/div>/, ''));
   if (sub === 'izvori') {
     const addSource = owner ? `<div class="panel-label">Dodaj izvor</div>
@@ -1096,6 +1210,7 @@ function renderSettings() {
         ${link('lista', 'Lista vesti', `Pročitane: ${S.prefs.readMode === 'hide' ? 'sakrivene' : 'zatamnjene'}${S.prefs.fun ? ' · zabava' : ''}${S.prefs.promo ? ' · sponzorisano' : ''}`)}
         ${Voice.supported ? link('glas', 'Čitanje naglas', `Glas telefona za pojedinačne članke · brzina ${(S.prefs.rate || 1).toFixed(1)}×`) : ''}
         ${link('izvori', 'Izvori', `${on} od ${idx.sources.length} uključeno`)}
+        ${owner ? link('obavestenja', 'Obaveštenja', (() => { const p = Push.prefs(); return [p.morning && 'jutarnji pregled', p.breaking && 'važne vesti'].filter(Boolean).join(' · ') || 'Isključena · probna verzija'; })()) : ''}
       </section>
       <section class="panel">
         ${isStandalone() ? `<div class="row"><span class="status ok"></span><div class="grow">Aplikacija je instalirana</div></div>` : canOfferInstall()
@@ -2017,6 +2132,15 @@ app.addEventListener('click', (e) => {
       return renderList();
     case 'share':
       return doShare();
+    case 'push-test': {
+      const b = e.target.closest('[data-act]');
+      b.disabled = true;
+      Push.set('test', true, true)
+        .then((msg) => toast(msg))
+        .catch((err) => toast(`Nije uspelo: ${err.message}`))
+        .finally(() => (b.disabled = false));
+      return;
+    }
     case 'logout':
       store.del('key');
       store.del('pass');
@@ -2057,6 +2181,16 @@ app.addEventListener('change', (e) => {
   } else if (t.dataset.act === 'latin') {
     S.prefs.latin = t.checked;
     savePrefs();
+  } else if (t.dataset.act === 'push-morning' || t.dataset.act === 'push-breaking') {
+    const kind = t.dataset.act.slice(5);
+    t.disabled = true;
+    Push.set(kind, t.checked)
+      .then((msg) => toast(msg))
+      .catch((err) => {
+        t.checked = !t.checked;
+        toast(`Nije uspelo: ${err.message}`);
+      })
+      .finally(() => (t.disabled = false));
   } else if (t.dataset.src) {
     if (t.checked) S.hidden.delete(t.dataset.src);
     else S.hidden.add(t.dataset.src);

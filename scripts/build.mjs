@@ -15,6 +15,7 @@ import { deriveKey, encryptJson, randomSalt, ITERATIONS } from './lib/crypto.mjs
 import { truncate, fold } from './lib/text.mjs';
 import { findProblems, syncIssues } from './lib/health.mjs';
 import { publishBulletin } from './lib/bulletin-store.mjs';
+import { vapidKeys } from './lib/push.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CACHE = path.join(ROOT, '.cache');
@@ -318,6 +319,8 @@ const index = {
   brief,
   // Token that may only start update.yml; lives inside the encrypted index, so only password holders get it.
   dispatch: process.env.DISPATCH_TOKEN || '',
+  // Public VAPID key for web push (derived from NEWS_KEY, see lib/push.mjs).
+  vapid: vapidKeys(key).publicKey,
   sources: sources.map((s) => ({
     id: s.id, name: s.name, home: s.home || '', color: s.color || '', ...state.sources[s.id],
   })),

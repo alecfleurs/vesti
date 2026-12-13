@@ -1,5 +1,16 @@
 [
   {
+    "v": "2.9",
+    "date": "13. 12. 2026.",
+    "title": "Priprema za obaveštenja",
+    "items": [
+      [
+        "Novo",
+        "Aplikacija može da šalje obaveštenja: jutarnji pregled i važne vesti. Za sada je to probna verzija koju testira autor, a za sve ostale je isključena."
+      ]
+    ]
+  },
+  {
     "v": "2.8.2",
     "date": "13. 12. 2026.",
     "title": "Povuci za osvežavanje",

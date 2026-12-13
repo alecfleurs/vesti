@@ -14,7 +14,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write # notify.mjs removes expired push subscriptions from the push-subs branch
   issues: write
   pages: write
   id-token: write
@@ -68,6 +68,16 @@ jobs:
           AZURE_SPEECH_REGION: northeurope
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/bulletin.mjs
+
+      # Push notifications: morning flash and breaking news (see scripts/notify.mjs). Never fails the build.
+      - name: Notifications
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SITE: dist
+          NEWS_KEY: ${{ secrets.NEWS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/notify.mjs
 
       - name: Save state
         if: always()

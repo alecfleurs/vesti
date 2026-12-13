@@ -1,5 +1,5 @@
 // Offline support. App shell: stale-while-revalidate. Index: network first. Articles: cache first.
-const SHELL = 'vesti-shell-v27';
+const SHELL = 'vesti-shell-v28';
 const DATA = 'vesti-data-v1';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'changelog.json', 'icon-192.png', 'fonts/inter-400.woff', 'fonts/inter-500.woff', 'fonts/inter-600.woff', 'fonts/inter-display-700.woff'];
 
@@ -77,6 +77,43 @@ self.addEventListener('fetch', (e) => {
       } catch {
         return (await cache.match(key, { ignoreSearch: true })) || Response.error();
       }
+    })(),
+  );
+});
+
+// ---------- push notifications (2.9) ----------
+// Payload from scripts/notify.mjs: { title, body, url, tag, kind }.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { title: 'Vesti', body: e.data?.text() || '' };
+  }
+  const url = new URL(d.url || './#/', self.registration.scope);
+  if (d.kind) url.searchParams.set('n', d.kind);
+  e.waitUntil(
+    self.registration.showNotification(d.title || 'Vesti', {
+      body: d.body || '',
+      icon: 'icon-192.png',
+      tag: d.tag || undefined,
+      data: { url: url.href },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || self.registration.scope;
+  e.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const w = wins.find((c) => c.url.startsWith(self.registration.scope));
+      if (w) {
+        await w.focus();
+        return w.navigate(url).catch(() => self.clients.openWindow(url));
+      }
+      return self.clients.openWindow(url);
     })(),
   );
 });
