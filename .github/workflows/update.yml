@@ -88,7 +88,22 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # Pages sometimes keeps an earlier deployment "in progress" forever (2026-12-13), and every later deploy then
+      # fails with "due to in progress deployment". Cancel the recent deployments and try once more.
+      - name: Cancel stuck Pages deployment
+        if: steps.deploy.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for sha in $(gh api "repos/${{ github.repository }}/deployments?environment=github-pages&per_page=6" --jq '.[].sha' | sort -u); do
+            echo "cancel $sha"; gh api -X POST "repos/${{ github.repository }}/pages/deployments/$sha/cancel" || true
+          done
+          sleep 10
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
