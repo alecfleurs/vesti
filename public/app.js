@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.8.1';
+const APP_VERSION = '2.8.2';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -153,7 +153,7 @@ function toast(msg, label, fn) {
     t.appendChild(b);
   }
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), label ? 5000 : 2600);
+  setTimeout(() => t.remove(), label ? 5000 : Math.max(2600, msg.length * 55)); // longer messages stay longer
 }
 
 /* ---------- crypto ---------- */

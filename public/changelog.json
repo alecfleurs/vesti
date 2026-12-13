@@ -1,5 +1,20 @@
 [
   {
+    "v": "2.8.2",
+    "date": "13. 12. 2026.",
+    "title": "Povuci za osvežavanje",
+    "items": [
+      [
+        "Ispravka",
+        "Povlačenje liste nadole više ne pokreće ponovno učitavanje cele aplikacije, već samo osvežava vesti."
+      ],
+      [
+        "Ispravka",
+        "Duže poruke na dnu ekrana prelaze u novi red i ostaju duže vidljive."
+      ]
+    ]
+  },
+  {
     "v": "2.8.1",
     "date": "13. 12. 2026.",
     "title": "Osvežavanje objašnjava šta radi",
