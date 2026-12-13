@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.8';
+const APP_VERSION = '2.8.1';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -1162,8 +1162,16 @@ async function refreshNow() {
   const idx = S.index;
   const age = Date.now() - (idx?.generated || 0);
   const last = store.get('lastDispatch', 0);
+  const mins = (ms) => Math.max(1, Math.round(ms / 60e3));
+  // Say why no new build starts, instead of reloading silently (2.8.1: Alex saw nothing happen).
+  const reloadWith = async (msg) => {
+    await load();
+    toast(msg);
+  };
+  if (!idx?.dispatch || !idx.repo) return reloadWith('Osvežavanje sa servera nije podešeno. Prikazane su poslednje objavljene vesti.');
   // Only start a build when the data is older than 5 min and this device hasn't asked in the last 10.
-  if (!idx?.dispatch || !idx.repo || age < 5 * 60e3 || Date.now() - last < 10 * 60e3) return load();
+  if (age < 5 * 60e3) return reloadWith(`Vesti su sveže, prikupljene pre ${mins(age)} min.`);
+  if (Date.now() - last < 10 * 60e3) return reloadWith(`Novo prikupljanje je traženo pre ${mins(Date.now() - last)} min. Sledeće je moguće za ${mins(10 * 60e3 - (Date.now() - last))} min.`);
   try {
     const r = await fetch(`https://api.github.com/repos/${idx.repo}/actions/workflows/update.yml/dispatches`, {
       method: 'POST',
@@ -1176,12 +1184,14 @@ async function refreshNow() {
       body: JSON.stringify({ ref: 'main' }),
     });
     if (r.status === 401 || r.status === 403) {
-      toast('Token za ažuriranje je istekao. Prikazujem poslednje vesti.');
-      return load();
+      track('refresh-denied');
+      return reloadWith(`Token za ažuriranje ne važi (HTTP ${r.status}). Prikazane su poslednje vesti.`);
     }
     if (!r.ok) throw new Error('HTTP ' + r.status);
   } catch (e) {
-    return load(); // offline or GitHub unreachable: just reload what's published
+    // offline or GitHub unreachable: reload what's published, and say why
+    track('refresh-failed');
+    return reloadWith(navigator.onLine === false ? 'Nema interneta. Prikazane su sačuvane vesti.' : `Ne mogu da pokrenem prikupljanje (${e.message}). Prikazane su poslednje vesti.`);
   }
   store.set('lastDispatch', Date.now());
   track('refresh-dispatch');

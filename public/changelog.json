@@ -1,5 +1,16 @@
 [
   {
+    "v": "2.8.1",
+    "date": "13. 12. 2026.",
+    "title": "Osvežavanje objašnjava šta radi",
+    "items": [
+      [
+        "Ispravka",
+        "Kad povučeš listu nadole a novo prikupljanje ne krene, aplikacija sada kaže zašto: vesti su već sveže, prikupljanje je nedavno traženo ili server ne odgovara."
+      ]
+    ]
+  },
+  {
     "v": "2.8",
     "date": "29. 11. 2026.",
     "title": "Pametniji izbor najvažnijeg",
