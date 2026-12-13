@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.9';
+const APP_VERSION = '2.9.1';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -1019,8 +1019,14 @@ const Push = {
     }
     return sub;
   },
-  // Turn one kind on or off. Returns a message for the toast.
-  async set(kind, on, test = false) {
+  // Turn one kind on or off. Returns a message for the toast. Calls run one after another, so quick
+  // successive toggles each send the complete, current state (2.9.1: a second toggle used to read stale prefs).
+  set(kind, on, test = false) {
+    const run = () => this._set(kind, on, test);
+    this.queue = (this.queue || Promise.resolve()).then(run, run);
+    return this.queue;
+  },
+  async _set(kind, on, test) {
     const p = test ? { ...this.prefs() } : { ...this.prefs(), [kind]: on };
     if (on || test) {
       if (Notification.permission === 'denied') throw new Error('obaveštenja su blokirana u podešavanjima telefona za ovu aplikaciju');

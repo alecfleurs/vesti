@@ -1,5 +1,16 @@
 [
   {
+    "v": "2.9.1",
+    "date": "13. 12. 2026.",
+    "title": "Obaveštenja: brzo uključivanje",
+    "items": [
+      [
+        "Ispravka",
+        "Kad se dva obaveštenja uključe jedno za drugim, sada se sačuvaju oba."
+      ]
+    ]
+  },
+  {
     "v": "2.9",
     "date": "13. 12. 2026.",
     "title": "Priprema za obaveštenja",
