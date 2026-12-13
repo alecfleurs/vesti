@@ -307,6 +307,7 @@ await mkdir(path.join(DIST, 'data', 'a'), { recursive: true });
 await writeFile(path.join(DIST, '.nojekyll'), '');
 
 const cryptoKey = await deriveKey(key, state.salt, ITERATIONS);
+console.log(`dispatch token: ${process.env.DISPATCH_TOKEN ? `present (${process.env.DISPATCH_TOKEN.length} chars)` : 'MISSING'}`);
 const index = {
   v: 1,
   generated: now,
