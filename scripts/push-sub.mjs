@@ -29,7 +29,7 @@ const record = { id, endpoint: sub.endpoint, keys: sub.keys, morning: !!sub.morn
 const host = new URL(sub.endpoint).host;
 if (record.morning || record.breaking) {
   await putSub(id, await sealRecord(KEY, input.s, input.i, record));
-  console.log(`device ${id.slice(0, 8)}: stored (morning ${record.morning ? 'on' : 'off'}, breaking ${record.breaking ? 'on' : 'off'}, ${host})`);
+  console.log(`device ${id.slice(0, 8)}: stored (morning ${record.morning ? 'on' : 'off'}, breaking ${record.breaking ? 'on' : 'off'}, ${host}${sub.reason ? `, re-registered: ${sub.reason}` : ''})`);
 } else console.log(`device ${id.slice(0, 8)}: test only, nothing stored (${host})`);
 
 if (sub.test) {

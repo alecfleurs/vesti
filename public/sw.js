@@ -1,5 +1,5 @@
 // Offline support. App shell: stale-while-revalidate. Index: network first. Articles: cache first.
-const SHELL = 'vesti-shell-v29';
+const SHELL = 'vesti-shell-v30';
 const DATA = 'vesti-data-v1';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'changelog.json', 'icon-192.png', 'fonts/inter-400.woff', 'fonts/inter-500.woff', 'fonts/inter-600.woff', 'fonts/inter-display-700.woff'];
 
@@ -114,6 +114,34 @@ self.addEventListener('notificationclick', (e) => {
         return w.navigate(url).catch(() => self.clients.openWindow(url));
       }
       return self.clients.openWindow(url);
+    })(),
+  );
+});
+
+// The browser replaced the push subscription: register the new one with the server right away, using the
+// context the app saved (see Push.saveContext in app.js). Otherwise the app does it on its next start.
+self.addEventListener('pushsubscriptionchange', (e) => {
+  e.waitUntil(
+    (async () => {
+      const res = await (await caches.open('vesti-push')).match('ctx');
+      if (!res) return;
+      const ctx = await res.json();
+      const b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
+      const fromUrl = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+      const sub = e.newSubscription || (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromUrl(ctx.vapid) }));
+      const j = sub.toJSON();
+      const body = { id: ctx.id, endpoint: j.endpoint, keys: j.keys, morning: ctx.morning, breaking: ctx.breaking, since: ctx.since, reason: 'sw' };
+      const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(ctx.k), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(body))));
+      const out = new Uint8Array(12 + ct.length);
+      out.set(iv);
+      out.set(ct, 12);
+      await fetch(`https://api.github.com/repos/${ctx.repo}/actions/workflows/push-sub.yml/dispatches`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ctx.dispatch}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: 'main', inputs: { data: JSON.stringify({ s: ctx.s, i: ctx.i, d: b64(out) }) } }),
+      });
     })(),
   );
 });

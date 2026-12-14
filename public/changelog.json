@@ -1,5 +1,16 @@
 [
   {
+    "v": "2.9.2",
+    "date": "14. 12. 2026.",
+    "title": "Obaveštenja: pouzdanija prijava",
+    "items": [
+      [
+        "Ispravka",
+        "Ako telefon promeni adresu za obaveštenja, aplikacija se sama ponovo prijavi, i kad se vrati iz pozadine."
+      ]
+    ]
+  },
+  {
     "v": "2.9.1",
     "date": "13. 12. 2026.",
     "title": "Obaveštenja: brzo uključivanje",

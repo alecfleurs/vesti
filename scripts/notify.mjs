@@ -177,12 +177,14 @@ for (const o of outbox) {
   const to = subs.filter((s) => s.sub[o.kind]);
   const res = {};
   for (const s of to) {
-    const r = await send(vapid, s.sub, o.payload, o.opts);
+    const detail = {};
+    const r = await send(vapid, s.sub, o.payload, o.opts, detail);
     res[r] = (res[r] || 0) + 1;
     if (r === 'gone') {
+      const since = new Date(s.sub.updated || 0).toISOString();
       await deleteSub(s.id, s.sha).catch(() => {});
       s.sub = {}; // don't try again in this run
-      log(`device ${s.id.slice(0, 8)}: subscription expired, removed`);
+      log(`device ${s.id.slice(0, 8)}: subscription expired (HTTP ${detail.code}: ${detail.body}), removed; it was registered ${since}`);
     } else if (r !== 'ok') log(`device ${s.id.slice(0, 8)}: ${r}`);
   }
   log(`${o.kind} sent to ${to.length} device(s): ${JSON.stringify(res)}`);

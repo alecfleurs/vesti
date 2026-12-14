@@ -37,7 +37,7 @@ const S = {
   lastLoad: 0,
 };
 
-const APP_VERSION = '2.9.1';
+const APP_VERSION = '2.9.2';
 const APP_BUILD = '__BUILD__'; // replaced at build time with commit + date
 
 const app = document.getElementById('app');
@@ -1010,6 +1010,7 @@ const Push = {
       if (have !== want) {
         await sub.unsubscribe();
         sub = null;
+        this.reason = 'key';
       }
     }
     if (!sub && create) {
@@ -1044,22 +1045,42 @@ const Push = {
       p.since ||= Date.now();
     }
     store.set('push', p);
+    this.saveContext(p);
     if (!test) track(`push-${kind}-${on ? 'on' : 'off'}`);
     return test ? 'Probno obaveštenje stiže za oko minut.' : on ? 'Uključeno. Podešavanje se snima za oko minut.' : 'Isključeno.';
   },
-  // On start: if the browser replaced the subscription (or the server key changed), register the new one.
+  // On start and when the app comes back to the foreground: if the browser replaced the subscription
+  // (or the server key changed), register the new one. 2026-12-14: the endpoint stored at 23:18 was already
+  // gone (FCM 404/410) at 06:35, and the app re-registered a new one when opened at 08:17.
   async resync() {
     const p = this.prefs();
-    if (!this.supported || !(p.morning || p.breaking) || Notification.permission !== 'granted') return;
+    if (!this.supported || !(p.morning || p.breaking) || Notification.permission !== 'granted' || this.syncing) return;
+    this.syncing = true;
     try {
+      this.reason = '';
       const sub = await this.subscription(true);
       const j = sub.toJSON();
-      if (j.endpoint === p.endpoint) return;
-      await this.send({ id: this.deviceId(), endpoint: j.endpoint, keys: j.keys, morning: p.morning, breaking: p.breaking, since: p.since });
+      if (j.endpoint === p.endpoint) return this.saveContext(p);
+      const reason = this.reason || (p.endpoint ? 'endpoint' : 'new');
+      await this.send({ id: this.deviceId(), endpoint: j.endpoint, keys: j.keys, morning: p.morning, breaking: p.breaking, since: p.since, reason });
       store.set('push', { ...p, endpoint: j.endpoint });
+      this.saveContext({ ...p, endpoint: j.endpoint });
+      track(`push-resync-${reason}`);
     } catch (e) {
       console.warn('push resync', e);
+    } finally {
+      this.syncing = false;
     }
+  },
+  // What the service worker needs to re-register on its own when the browser rotates the subscription
+  // (pushsubscriptionchange), without waiting for the app to be opened. Same data the app already keeps.
+  async saveContext(p = this.prefs()) {
+    try {
+      const c = await caches.open('vesti-push');
+      if (!(p.morning || p.breaking) || !S.index?.dispatch) return c.delete('ctx');
+      const k = store.get('key');
+      await c.put('ctx', new Response(JSON.stringify({ repo: S.index.repo, dispatch: S.index.dispatch, vapid: S.index.vapid, k: k.k, s: k.salt, i: k.iter, id: this.deviceId(), morning: p.morning, breaking: p.breaking, since: p.since })));
+    } catch {}
   },
 };
 
@@ -2279,6 +2300,7 @@ app.addEventListener('toggle', (e) => {
 // Refresh when coming back to the app after a while.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.key && Date.now() - S.lastLoad > 10 * 60e3) load();
+  if (document.visibilityState === 'visible' && S.index) Push.resync();
 });
 
 /* ---------- offline prefetch ---------- */

@@ -109,8 +109,8 @@ export async function deleteSub(id, sha) {
 }
 
 // ---------- sending ----------
-/** Returns 'ok', 'gone' (subscription expired: delete it) or an error message. */
-export async function send(vapid, sub, payload, { ttl = 3600, urgency = 'normal' } = {}) {
+/** Returns 'ok', 'gone' (subscription expired: delete it) or an error message. `detail` gets the HTTP code and body. */
+export async function send(vapid, sub, payload, { ttl = 3600, urgency = 'normal' } = {}, detail = {}) {
   try {
     await webpush.sendNotification(
       { endpoint: sub.endpoint, keys: sub.keys },
@@ -119,6 +119,8 @@ export async function send(vapid, sub, payload, { ttl = 3600, urgency = 'normal'
     );
     return 'ok';
   } catch (e) {
+    detail.code = e.statusCode;
+    detail.body = String(e.body || e.message).replace(/\s+/g, ' ').slice(0, 160);
     if (e.statusCode === 404 || e.statusCode === 410) return 'gone';
     return `HTTP ${e.statusCode || '?'} ${String(e.body || e.message).slice(0, 120)}`;
   }
