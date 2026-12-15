@@ -1,5 +1,5 @@
 // Offline support. App shell: stale-while-revalidate. Index: network first. Articles: cache first.
-const SHELL = 'vesti-shell-v30';
+const SHELL = 'vesti-shell-v31';
 const DATA = 'vesti-data-v1';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'logo.svg', 'changelog.json', 'icon-192.png', 'fonts/inter-400.woff', 'fonts/inter-500.woff', 'fonts/inter-600.woff', 'fonts/inter-display-700.woff'];
 
@@ -83,6 +83,26 @@ self.addEventListener('fetch', (e) => {
 
 // ---------- push notifications (2.9) ----------
 // Payload from scripts/notify.mjs: { title, body, url, tag, kind }.
+// Sends an encrypted message to the push-sub workflow with the context the app saved (Push.saveContext).
+async function pushCtx() {
+  const res = await (await caches.open('vesti-push')).match('ctx');
+  return res ? res.json() : null;
+}
+async function dispatchSub(ctx, body, workflow = 'push-sub.yml') {
+  const b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
+  const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(ctx.k), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(body))));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv);
+  out.set(ct, 12);
+  return fetch(`https://api.github.com/repos/${ctx.repo}/actions/workflows/${workflow}/dispatches`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ctx.dispatch}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: 'main', inputs: { data: JSON.stringify({ s: ctx.s, i: ctx.i, d: b64(out) }) } }),
+  });
+}
+
 self.addEventListener('push', (e) => {
   let d = {};
   try {
@@ -93,12 +113,24 @@ self.addEventListener('push', (e) => {
   const url = new URL(d.url || './#/', self.registration.scope);
   if (d.kind) url.searchParams.set('n', d.kind);
   e.waitUntil(
-    self.registration.showNotification(d.title || 'Vesti', {
-      body: d.body || '',
-      icon: 'icon-192.png',
-      tag: d.tag || undefined,
-      data: { url: url.href },
-    }),
+    (async () => {
+      let shown = 'ok';
+      try {
+        await self.registration.showNotification(d.title || 'Vesti', {
+          body: d.body || '',
+          icon: 'icon-192.png',
+          tag: d.tag || undefined,
+          data: { url: url.href },
+        });
+      } catch (err) {
+        shown = String(err && err.message || err).slice(0, 80);
+      }
+      // 2.9.3: receipt for the server log (when it arrived, whether it showed), to find where delivery fails.
+      try {
+        const ctx = await pushCtx();
+        if (ctx) await dispatchSub(ctx, { id: ctx.id, ack: true, kind: d.kind || 'test', tag: d.tag || '', sent: d.sent || 0, got: Date.now(), shown, perm: self.Notification ? Notification.permission : '?' }, 'push-ack.yml');
+      } catch {}
+    })(),
   );
 });
 
@@ -123,25 +155,12 @@ self.addEventListener('notificationclick', (e) => {
 self.addEventListener('pushsubscriptionchange', (e) => {
   e.waitUntil(
     (async () => {
-      const res = await (await caches.open('vesti-push')).match('ctx');
-      if (!res) return;
-      const ctx = await res.json();
-      const b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8)));
+      const ctx = await pushCtx();
+      if (!ctx) return;
       const fromUrl = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
       const sub = e.newSubscription || (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromUrl(ctx.vapid) }));
       const j = sub.toJSON();
-      const body = { id: ctx.id, endpoint: j.endpoint, keys: j.keys, morning: ctx.morning, breaking: ctx.breaking, since: ctx.since, reason: 'sw' };
-      const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(ctx.k), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt']);
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(body))));
-      const out = new Uint8Array(12 + ct.length);
-      out.set(iv);
-      out.set(ct, 12);
-      await fetch(`https://api.github.com/repos/${ctx.repo}/actions/workflows/push-sub.yml/dispatches`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${ctx.dispatch}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref: 'main', inputs: { data: JSON.stringify({ s: ctx.s, i: ctx.i, d: b64(out) }) } }),
-      });
+      await dispatchSub(ctx, { id: ctx.id, endpoint: j.endpoint, keys: j.keys, morning: ctx.morning, breaking: ctx.breaking, since: ctx.since, reason: 'sw' });
     })(),
   );
 });

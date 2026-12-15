@@ -178,7 +178,7 @@ for (const o of outbox) {
   const res = {};
   for (const s of to) {
     const detail = {};
-    const r = await send(vapid, s.sub, o.payload, o.opts, detail);
+    const r = await send(vapid, s.sub, { ...o.payload, sent: Date.now() }, o.opts, detail);
     res[r] = (res[r] || 0) + 1;
     if (r === 'gone') {
       const since = new Date(s.sub.updated || 0).toISOString();

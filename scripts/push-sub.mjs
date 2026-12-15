@@ -19,6 +19,12 @@ try {
 const id = String(sub.id || '').replace(/[^\w-]/g, '');
 if (!id) throw new Error('no device id');
 
+if (sub.ack || process.env.GITHUB_WORKFLOW === 'push-ack') {
+  if (!sub.ack) throw new Error('push-ack accepts receipts only');
+  const sec = (ms) => (ms > 0 ? `${Math.round(ms / 1000)} s` : '?');
+  console.log(`device ${id.slice(0, 8)}: received ${sub.kind} ${sub.tag} ${sec(sub.got - sub.sent)} after sending; shown: ${sub.shown}; permission: ${sub.perm}; receipt arrived ${sec(Date.now() - sub.got)} later`);
+  process.exit(0);
+}
 if (sub.remove || (!sub.morning && !sub.breaking && !sub.test)) {
   console.log(`device ${id.slice(0, 8)}: ${(await deleteSub(id)) ? 'removed' : 'was not stored'}`);
   process.exit(0);
@@ -38,6 +44,8 @@ if (sub.test) {
     body: 'Ovako će izgledati jutarnji pregled i važne vesti iz aplikacije Vesti.',
     url: './#/',
     tag: 'test',
+    kind: 'test',
+    sent: Date.now(),
   }, { ttl: 600, urgency: 'high' });
   console.log(`test notification: ${r}`);
   if (r !== 'ok') process.exitCode = 1;

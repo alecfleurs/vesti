@@ -1,5 +1,16 @@
 [
   {
+    "v": "2.9.3",
+    "date": "15. 12. 2026.",
+    "title": "Obaveštenja: dijagnostika",
+    "items": [
+      [
+        "Promena",
+        "Telefon javlja serveru kad obaveštenje stigne, da bi se pronašao uzrok kašnjenja ili gubitka obaveštenja."
+      ]
+    ]
+  },
+  {
     "v": "2.9.2",
     "date": "14. 12. 2026.",
     "title": "Obaveštenja: pouzdanija prijava",

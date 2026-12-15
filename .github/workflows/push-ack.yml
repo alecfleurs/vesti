@@ -1,0 +1,32 @@
+name: push-ack
+
+# Receipts from the service worker when a notification arrives (2.9.3). Same script as push-sub, but
+# without its concurrency group, so a receipt can never cancel a pending subscription change.
+# The input is encrypted with the content key; see scripts/push-sub.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      data:
+        description: 'Encrypted receipt from the service worker'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  subscribe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm install --no-audit --no-fund --omit=dev web-push
+      - name: Log receipt
+        env:
+          NEWS_KEY: ${{ secrets.NEWS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DATA: ${{ inputs.data }}
+        run: node scripts/push-sub.mjs
