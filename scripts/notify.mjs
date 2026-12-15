@@ -26,6 +26,7 @@ const CFG = {
   logMinOutlets: 4,
   maxPerDay: 3,
   maxPerRun: 1, // the strongest story first; others that still qualify go in the next runs
+  minGapMin: 60, // 2026-12-14: app refreshes run extra builds, so 3 went out within 13 minutes and used up the day
   quietFrom: '2300',
   quietTo: '0700',
   morningFrom: '0630',
@@ -130,6 +131,7 @@ if (state.morning !== t.date && t.hm >= CFG.morningFrom && t.hm < CFG.morningUnt
     else if (quiet) decision = 'quiet hours';
     else if (sentToday >= CFG.maxPerDay) decision = 'daily cap';
     else if (sentNow >= CFG.maxPerRun) decision = 'next run (one per run)';
+    else if (state.lastBreaking && now - state.lastBreaking < CFG.minGapMin * 60e3) decision = `spacing (last ${Math.round((now - state.lastBreaking) / 60e3)} min ago)`;
     else decision = 'SEND';
     const head = title(x.c);
     if (decision !== 'already sent') log(`breaking candidate: ${x.c.n} outlets, ${x.ageMin} min, ${x.cat}: "${clip(head, 90)}" -> ${decision}`);
@@ -150,6 +152,7 @@ if (state.morning !== t.date && t.hm >= CFG.morningFrom && t.hm < CFG.morningUnt
     state.sent[x.story] = now;
     sentToday++;
     sentNow++;
+    state.lastBreaking = now;
   }
   state.daily[t.date] = sentToday;
   if (!cands.length) log(`breaking: no story with ${CFG.logMinOutlets}+ outlets in the last ${CFG.windowH} h`);
