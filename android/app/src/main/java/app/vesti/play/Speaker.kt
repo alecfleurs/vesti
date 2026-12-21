@@ -28,7 +28,10 @@ class Speaker(private val ctx: Context) {
     private suspend fun engine(): TextToSpeech? {
         tts?.let { return it }
         val ready = CompletableDeferred<Int>()
-        val t = TextToSpeech(ctx.applicationContext) { ready.complete(it) }
+        // Google's engine has a Serbian voice; Samsung's own engine does not. Use Google's when installed.
+        val google = "com.google.android.tts"
+        val hasGoogle = runCatching { ctx.packageManager.getPackageInfo(google, 0) }.isSuccess
+        val t = if (hasGoogle) TextToSpeech(ctx.applicationContext, { ready.complete(it) }, google) else TextToSpeech(ctx.applicationContext) { ready.complete(it) }
         if (withTimeoutOrNull(10_000) { ready.await() } != TextToSpeech.SUCCESS) {
             t.shutdown()
             return null
@@ -37,7 +40,7 @@ class Speaker(private val ctx: Context) {
         val pick = listOf(Locale("sr", "RS"), Locale("sr"), Locale("hr", "HR"), Locale("bs", "BA"))
             .firstOrNull { t.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
         if (pick != null) t.language = pick
-        language = pick?.toLanguageTag() ?: t.voice?.locale?.toLanguageTag() ?: "?"
+        language = (pick?.toLanguageTag() ?: t.voice?.locale?.toLanguageTag() ?: "?") + if (hasGoogle) " (Google)" else ""
         Log.i("Vesti", "speech language $language")
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) {}
