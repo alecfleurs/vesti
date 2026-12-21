@@ -97,8 +97,8 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Vesti", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text("Za Android Auto: Jutarnja doza u vožnji, vesti za čitanje kad stojiš.", color = Muted, fontSize = 15.sp)
+            Text("Vesti Auto", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Dodatak aplikaciji Vesti za Android Auto: Jutarnja doza u vožnji, vesti za čitanje kad stojiš. Vesti na telefonu čitaš u aplikaciji Vesti.", color = Muted, fontSize = 15.sp)
             if (!loggedIn) Login { loggedIn = true } else Home(onLogout = { repo.logout(); loggedIn = false })
             Spacer(Modifier.height(8.dp))
             Text("Verzija ${BuildConfig.VERSION_NAME} · Ideja: Aleksandar Cvetković. Napravili zajedno on i Claude (Anthropic).", color = Muted, fontSize = 12.sp)
@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
         Panel {
             Text("U kolima", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 18.sp)
             Text(
-                "• Vesti (mediji): Jutarnja doza po delovima, Pregled dana i Najnovije čitane glasom telefona. Volan: sledeći/prethodni deo.\n" +
+                "• Vesti Auto (mediji): Jutarnja doza po delovima, Pregled dana i Najnovije čitane glasom telefona. Volan: sledeći/prethodni deo.\n" +
                     "• Vesti za čitanje: liste vesti i ceo tekst kad kola stoje, dugme Slušaj.\n" +
                     "Ako ih ne vidiš: Android Auto podešavanja → dodirni Verziju 10 puta → ⋮ → Developer settings → Unknown sources.",
                 color = Muted, fontSize = 14.sp, lineHeight = 20.sp,

@@ -19,7 +19,7 @@
         android:name=".VestiApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Vesti"
+        android:label="Vesti Auto"
         android:theme="@style/Theme.Vesti">
 
         <activity

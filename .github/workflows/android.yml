@@ -41,14 +41,14 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/vesti-${APP_VERSION}.${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/vesti-auto-${APP_VERSION}.${GITHUB_RUN_NUMBER}.apk"
           ls -la out
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-${{ github.run_number }}
-          name: Vesti za Android ${{ env.APP_VERSION }}.${{ github.run_number }}
+          name: Vesti Auto ${{ env.APP_VERSION }}.${{ github.run_number }}
           body: |
             Android app for Android Auto (Jutarnja doza while driving, stories to read while parked).
             Built from ${{ github.sha }}. Download the APK below on your phone and open it to install or update.

@@ -214,7 +214,7 @@ class VestiService : MediaLibraryService() {
 
     private inner class Callback : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
-            val root = MediaItem.Builder().setMediaId(ROOT).setMediaMetadata(MediaMetadata.Builder().setTitle("Vesti").setIsBrowsable(true).setIsPlayable(false).build()).build()
+            val root = MediaItem.Builder().setMediaId(ROOT).setMediaMetadata(MediaMetadata.Builder().setTitle("Vesti Auto").setIsBrowsable(true).setIsPlayable(false).build()).build()
             return com.google.common.util.concurrent.Futures.immediateFuture(LibraryResult.ofItem(root, params))
         }
 
