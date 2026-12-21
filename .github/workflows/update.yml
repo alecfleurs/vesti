@@ -12,6 +12,9 @@ on:
         default: auto
   push:
     branches: [main]
+    paths-ignore:
+      - 'android/**'
+      - '.github/workflows/android.yml'
 
 permissions:
   contents: write # notify.mjs removes expired push subscriptions from the push-subs branch
